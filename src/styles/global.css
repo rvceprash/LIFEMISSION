@@ -1,0 +1,42 @@
+:root{--ink:#13231f;--muted:#64736d;--bg:#f3f6f2;--card:#fff;--line:#dfe6df;--brand:#175c48;--brand2:#e7f1eb;--gold:#d89b35}
+*{box-sizing:border-box}body{margin:0;font-family:Inter,system-ui,-apple-system,"Segoe UI",sans-serif;background:var(--bg);color:var(--ink)}
+button,input,textarea{font:inherit}.shell{display:grid;grid-template-columns:250px 1fr;min-height:100vh}
+.side{background:#102c25;color:#eaf3ef;padding:24px 18px;position:sticky;top:0;height:100vh}.logo{font-weight:900;font-size:22px}.logo span{color:#78c9a9}.tag{font-size:12px;color:#a8c2b7;margin:6px 0 28px}
+.nav button{width:100%;border:0;background:transparent;color:#cce0d8;text-align:left;padding:12px 13px;border-radius:10px;margin:3px 0;cursor:pointer}.nav button:hover,.nav button.active{background:#1c463a;color:white}
+.sidefoot{position:absolute;bottom:20px;left:18px;right:18px;font-size:11px;color:#94b0a5;border-top:1px solid #2c4c43;padding-top:14px}
+.main{padding:26px 32px 60px;max-width:1400px;width:100%;margin:auto}.top{display:flex;align-items:center;justify-content:space-between;margin-bottom:24px}.eyebrow{font-size:12px;text-transform:uppercase;letter-spacing:.13em;color:var(--muted);font-weight:800}
+.title{font-size:32px;font-weight:900;letter-spacing:-1px;margin:4px 0}.sub{color:var(--muted);max-width:760px}.actions{display:flex;gap:8px;align-items:center}.pill,.btn{border-radius:999px;padding:9px 14px;border:1px solid var(--line);background:white}.btn{cursor:pointer;font-weight:750}.btn.primary{background:var(--brand);color:white;border-color:var(--brand)}.btn.dark{background:#17221f;color:white}.btn.warn{background:#fff5e4;border-color:#f1d39d;color:#744d12}
+.grid{display:grid;gap:16px}.g4{grid-template-columns:repeat(4,1fr)}.g3{grid-template-columns:repeat(3,1fr)}.g2{grid-template-columns:repeat(2,1fr)}
+.card{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:18px;box-shadow:0 5px 20px rgba(25,45,38,.035)}.metric b{font-size:26px;display:block}.metric span{font-size:12px;color:var(--muted)}
+.hero{padding:28px;background:linear-gradient(135deg,#fdfefe,#e8f3ed);border:1px solid #d5e4dc;border-radius:20px}.hero h2{font-size:28px;margin:0 0 8px}.missionbox{display:flex;gap:10px;margin-top:20px}.missionbox input{flex:1;padding:14px 16px;border:1px solid var(--line);border-radius:12px;background:white}
+.section{margin-top:22px}.section h3{margin:0 0 12px;font-size:18px}.muted{color:var(--muted)}.small{font-size:12px}
+.badge{display:inline-flex;padding:5px 8px;border-radius:999px;background:#edf3ef;color:#345c4f;font-size:11px;font-weight:800}.badge.gold{background:#fff3dc;color:#7c5518}.badge.blue{background:#eaf1f7;color:#315d7d}
+.agent{display:flex;gap:12px;align-items:flex-start}.avatar{width:42px;height:42px;border-radius:12px;background:var(--brand2);display:grid;place-items:center;font-weight:900;color:var(--brand);flex:0 0 auto}.agent h4{margin:0 0 4px}.agent p{margin:0;color:var(--muted);font-size:12px}
+.row{display:flex;justify-content:space-between;gap:10px;align-items:center}.list{display:grid;gap:9px}.lineitem{border:1px solid var(--line);border-radius:12px;padding:12px;background:#fff}.progress{height:8px;background:#e8ece9;border-radius:10px;overflow:hidden}.progress i{display:block;height:100%;background:var(--brand);width:68%}
+.timeline{border-left:2px solid #d9e3dd;margin-left:8px;padding-left:18px}.event{margin:0 0 17px;position:relative}.event:before{content:"";position:absolute;width:9px;height:9px;border-radius:50%;background:var(--brand);left:-24px;top:5px}.event b{font-size:13px}.event p{font-size:12px;color:var(--muted);margin:3px 0}
+.screen{display:none}.screen.active{display:block}.marketbar{display:flex;gap:10px}.marketbar input{flex:1;padding:11px;border:1px solid var(--line);border-radius:10px}.agentcard .price{font-size:20px;font-weight:900}.trust{font-weight:900;color:var(--brand)}
+.passbox{border:2px solid #b9d6c9;background:#f8fcfa}.check{display:flex;gap:9px;margin:9px 0}.check i{font-style:normal;color:var(--brand);font-weight:900}.check.warn i{color:var(--gold)}
+.flow{display:flex;align-items:center;justify-content:center;gap:8px;flex-wrap:wrap;padding:10px}.node{padding:10px 12px;border-radius:10px;border:1px solid var(--line);background:white;font-size:12px;font-weight:800}.arrow{color:#91a49c}
+.code{background:#14231e;color:#d8eee5;border-radius:12px;padding:14px;font:12px ui-monospace,Menlo,monospace;white-space:pre-wrap}.toast{position:fixed;right:24px;bottom:24px;background:#14231e;color:white;padding:12px 16px;border-radius:10px;box-shadow:0 8px 30px #0003;display:none;z-index:20}
+.modalwrap{position:fixed;inset:0;background:#07120e88;display:none;align-items:center;justify-content:center;padding:20px;z-index:15}.modal{background:white;max-width:600px;width:100%;border-radius:18px;padding:22px}
+.form label{display:block;font-size:12px;font-weight:800;margin:12px 0 5px}.form input,.form textarea{width:100%;padding:11px;border:1px solid var(--line);border-radius:10px}.stepper{display:flex;gap:5px;margin:15px 0}.stepper i{height:5px;flex:1;background:#dfe6e1;border-radius:10px}.stepper i.on{background:var(--brand)}.callout{background:#fff8e9;border:1px solid #eed7a7;border-radius:12px;padding:13px}.hidden{display:none!important}
+@media(max-width:900px){.shell{grid-template-columns:1fr}.side{position:relative;height:auto}.nav{display:flex;overflow:auto}.nav button{min-width:max-content}.sidefoot{display:none}.main{padding:20px}.g4,.g3,.g2{grid-template-columns:1fr}.top{align-items:flex-start;gap:12px;flex-direction:column}.missionbox{flex-direction:column}}
+
+/* ---- Additions for the React app (not in prototype) ---- */
+.toast{display:block}
+.modalwrap{display:flex}
+.nav a{display:block;width:100%;color:#cce0d8;text-decoration:none;text-align:left;padding:12px 13px;border-radius:10px;margin:3px 0}
+.nav a:hover,.nav a.active{background:#1c463a;color:white}
+.nav a:focus-visible,.btn:focus-visible{outline:2px solid #78c9a9;outline-offset:2px}
+.badge.red{background:#fdecec;color:#8a2a2a}
+.badge.type-community{background:#eaf1f7;color:#315d7d}
+.badge.type-lifemission-native{background:#e7f1eb;color:#175c48}
+.badge.type-api-connected{background:#f1ecf9;color:#5a3d8a}
+.badge.type-agentified{background:#fff3dc;color:#7c5518}
+.badge.type-companion{background:#f0f0f0;color:#555}
+.badges{display:flex;gap:6px;flex-wrap:wrap;margin:8px 0}
+.demo-note{font-size:11px;color:#7c5518;font-weight:800;letter-spacing:.04em;text-transform:uppercase}
+.visually-hidden{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+.check.fail i{color:#a33}
+.lineitem.denied{opacity:.7}
+@media(max-width:900px){.nav{display:flex;overflow:auto}.nav a{min-width:max-content}}
