@@ -40,3 +40,20 @@ button,input,textarea{font:inherit}.shell{display:grid;grid-template-columns:250
 .check.fail i{color:#a33}
 .lineitem.denied{opacity:.7}
 @media(max-width:900px){.nav{display:flex;overflow:auto}.nav a{min-width:max-content}}
+.userbox{margin-top:14px;padding-top:14px;border-top:1px solid #2c4c43}
+.userline{padding:0 13px 8px;font-size:13px;color:#cce0d8;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.userlabel{color:#94b0a5}
+.username{color:white;font-weight:800}
+.navaction{display:block;width:100%;border:0;background:transparent;color:#cce0d8;text-align:left;text-decoration:none;padding:12px 13px;border-radius:10px;cursor:pointer;font:inherit}
+.navaction:hover,.navaction.active{background:#1c463a;color:white}
+.navaction:focus-visible{outline:2px solid #78c9a9;outline-offset:2px}
+@media(max-width:900px){.userbox{display:flex;align-items:center;gap:8px;margin-top:8px;padding-top:8px}.userline{padding:0}.navaction{width:auto}}
+/* Standalone sign-in screen */
+.authwrap{min-height:100vh;display:grid;place-items:center;padding:20px;background:var(--bg)}
+.authcard{width:100%;max-width:440px;background:var(--card);border:1px solid var(--line);border-radius:20px;overflow:hidden;box-shadow:0 10px 40px rgba(25,45,38,.08)}
+.authhead{background:#102c25;color:#eaf3ef;padding:22px 26px}
+.authhead .tag{margin:6px 0 0}
+.authbody{padding:22px 26px 26px}
+.authbody .callout{margin:12px 0}
+.authdivider{display:flex;align-items:center;gap:10px;margin:18px 0 4px;color:var(--muted);font-size:12px}
+.authdivider:before,.authdivider:after{content:"";flex:1;border-top:1px solid var(--line)}

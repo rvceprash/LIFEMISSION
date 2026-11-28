@@ -16,7 +16,6 @@ export const ROUTES: RouteMeta[] = [
   { path: "/agentify", label: "Agentify", icon: "✦", title: "Agentify", subtitle: "Turn an existing business website into a discoverable, hireable agent." },
   { path: "/business", label: "Business Console", icon: "▦", title: "Business Console", subtitle: "Publish agents, manage capabilities and understand how the agent economy is finding your business." },
   { path: "/activity", label: "Agent Activity", icon: "↯", title: "Agent Activity", subtitle: "A transparent execution trace across independent agents and control layers." },
-  { path: "/login", label: "Sign in", icon: "→", title: "Sign in", subtitle: "Sign in with Firebase Authentication to save missions and manage business agents.", hidden: true },
 ];
 
 export function routeMeta(pathname: string): RouteMeta {

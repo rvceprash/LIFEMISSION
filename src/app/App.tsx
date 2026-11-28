@@ -1,6 +1,7 @@
 import { Navigate, Route, Routes } from "react-router-dom";
 import { AuthProvider } from "./providers/AuthProvider";
 import { DemoProvider } from "./providers/DemoProvider";
+import { RequireAuth } from "./RequireAuth";
 import { AppShell } from "../components/layout/AppShell";
 import { HomePage } from "../features/home/HomePage";
 import { MissionPage } from "../features/lifemission/MissionPage";
@@ -15,21 +16,28 @@ import { LoginPage } from "../features/auth/LoginPage";
 export function App() {
   return (
     <AuthProvider>
-      <DemoProvider>
-        <Routes>
-          <Route element={<AppShell />}>
-            <Route index element={<HomePage />} />
-            <Route path="mission" element={<MissionPage />} />
-            <Route path="market" element={<MarketPage />} />
-            <Route path="pass" element={<PassPage />} />
-            <Route path="agentify" element={<AgentifyPage />} />
-            <Route path="business" element={<BusinessPage />} />
-            <Route path="activity" element={<ActivityPage />} />
-            <Route path="login" element={<LoginPage />} />
-            <Route path="*" element={<Navigate to="/" replace />} />
-          </Route>
-        </Routes>
-      </DemoProvider>
+      <Routes>
+        <Route path="login" element={<LoginPage />} />
+        <Route
+          element={
+            <RequireAuth>
+              {/* DemoProvider lives inside the gate so demo state resets on sign-out. */}
+              <DemoProvider>
+                <AppShell />
+              </DemoProvider>
+            </RequireAuth>
+          }
+        >
+          <Route index element={<HomePage />} />
+          <Route path="mission" element={<MissionPage />} />
+          <Route path="market" element={<MarketPage />} />
+          <Route path="pass" element={<PassPage />} />
+          <Route path="agentify" element={<AgentifyPage />} />
+          <Route path="business" element={<BusinessPage />} />
+          <Route path="activity" element={<ActivityPage />} />
+        </Route>
+        <Route path="*" element={<Navigate to="/" replace />} />
+      </Routes>
     </AuthProvider>
   );
 }

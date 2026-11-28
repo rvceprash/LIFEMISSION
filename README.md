@@ -16,7 +16,15 @@ npm run dev
 exposes `VITE_`-prefixed variables to the browser. Never put server secrets
 (Amadeus client secret, service accounts) in `VITE_*` variables.
 
-Without Firebase config the app still runs in demo mode; sign-in is disabled.
+## Authentication
+
+Sign-in is required: `/login` is the landing page and every other route is gated by
+`src/app/RequireAuth.tsx`. Signing out (sidebar, under Agent Activity) returns to `/login`
+and resets the in-browser demo state. Google and Email/Password must be enabled in
+Firebase Console → Authentication → Sign-in method.
+
+This gate is client-side UX only. Protecting real data still requires backend ID-token
+verification and Firestore Security Rules (guide §7.1–7.2).
 
 ## Scripts
 
