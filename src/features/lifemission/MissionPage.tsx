@@ -2,6 +2,7 @@ import { useNavigate } from "react-router-dom";
 import { useDemo } from "../../app/providers/DemoProvider";
 import { AgentAvatar, AgentTypeBadge } from "../../components/agent/AgentBadges";
 import { ActivityTimeline } from "../activity/ActivityTimeline";
+import { CapabilityDiscovery } from "./CapabilityDiscovery";
 import type { MissionTask } from "../../types/mission";
 
 const ICON: Record<MissionTask["status"], string> = { done: "✓", waiting_approval: "⚠", pending: "◌", denied: "✕" };
@@ -110,6 +111,10 @@ export function MissionPage() {
             Demo uses simulated money. Passport, mandate and approval logic represent the product control plane.
           </div>
         </div>
+      </div>
+
+      <div className="section">
+        <CapabilityDiscovery />
       </div>
     </section>
   );

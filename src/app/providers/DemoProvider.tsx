@@ -18,7 +18,6 @@ interface DemoContextValue {
   closeAuthorization(): void;
   authorizeTask(taskId: string): void;
   denyTask(taskId: string): void;
-  publishAgent(agent: Agent): void;
   logEvent(actor: string, message: string): void;
   toast(message: string): void;
 }
@@ -26,7 +25,8 @@ interface DemoContextValue {
 const DemoContext = createContext<DemoContextValue | null>(null);
 
 export function DemoProvider({ children }: { children: ReactNode }) {
-  const [agents, setAgents] = useState<Agent[]>(seedAgents);
+  // Demo seed agents only; real listings come from the AgentMarket registry API.
+  const [agents] = useState<Agent[]>(seedAgents);
   const [mission, setMission] = useState<Mission>(() => createSeedMission());
   const [activity, setActivity] = useState<ActivityEvent[]>(() => seedActivity());
   const [toastMessage, setToastMessage] = useState<string | null>(null);
@@ -106,23 +106,15 @@ export function DemoProvider({ children }: { children: ReactNode }) {
     [describe, resolveTask, logEvent, toast],
   );
 
-  const publishAgent = useCallback(
-    (agent: Agent) => {
-      setAgents((prev) => (prev.some((a) => a.id === agent.id) ? prev : [...prev, agent]));
-      logEvent("Agentify", `${agent.name} published to AgentMarket (demo registry).`);
-    },
-    [logEvent],
-  );
-
   const value = useMemo<DemoContextValue>(
     () => ({
       agents, mission, activity, toastMessage, authorizingTaskId,
       startMission,
       openAuthorization: setAuthorizingTaskId,
       closeAuthorization: () => setAuthorizingTaskId(null),
-      authorizeTask, denyTask, publishAgent, logEvent, toast,
+      authorizeTask, denyTask, logEvent, toast,
     }),
-    [agents, mission, activity, toastMessage, authorizingTaskId, startMission, authorizeTask, denyTask, publishAgent, logEvent, toast],
+    [agents, mission, activity, toastMessage, authorizingTaskId, startMission, authorizeTask, denyTask, logEvent, toast],
   );
 
   return <DemoContext.Provider value={value}>{children}</DemoContext.Provider>;

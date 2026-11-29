@@ -5,6 +5,7 @@ const TYPE_LABEL: Record<AgentType, string> = {
   "lifemission-native": "LifeMission native",
   "api-connected": "API-connected",
   agentified: "Agentified",
+  "open-agentic-web": "Open Agentic Web",
   companion: "Companion",
 };
 

@@ -57,3 +57,29 @@ button,input,textarea{font:inherit}.shell{display:grid;grid-template-columns:250
 .authbody .callout{margin:12px 0}
 .authdivider{display:flex;align-items:center;gap:10px;margin:18px 0 4px;color:var(--muted);font-size:12px}
 .authdivider:before,.authdivider:after{content:"";flex:1;border-top:1px solid var(--line)}
+/* Agentify / registry */
+.badge.mode-read{background:#e7f1eb;color:#175c48}
+.badge.mode-action{background:#eaf1f7;color:#315d7d}
+.badge.mode-transaction{background:#fdecec;color:#8a2a2a}
+.capid{font:11px ui-monospace,Menlo,monospace;color:var(--muted);display:block;margin-top:2px}
+.capcheck{display:flex;gap:9px;align-items:flex-start;cursor:pointer}
+.capcheck input{margin-top:3px;width:auto}
+.capdetail{margin-top:8px;border-top:1px dashed var(--line);padding-top:8px}
+.evidence{padding-left:18px;margin:4px 0 8px}.evidence li{margin:3px 0}
+.linkbtn{padding:3px 10px;font-size:12px}
+.capline{border-top:1px solid var(--line);padding-top:7px}
+.summary{display:grid;gap:6px;margin:12px 0;padding:12px;border:1px solid var(--line);border-radius:12px;background:#fbfdfc}
+.checkrow{display:flex;gap:10px;padding:9px 0;border-bottom:1px solid var(--line)}
+.checkrow:last-of-type{border-bottom:0}
+.checkrow i{font-style:normal;font-weight:900;width:16px;flex:0 0 auto}
+.checkrow.pass i{color:var(--brand)}.checkrow.fail i{color:#a33}.checkrow.pending i,.checkrow.na i{color:#91a49c}
+.errors{color:#8a2a2a;margin:4px 0 0;padding-left:18px}
+.blockers{margin:10px 0 0;padding-left:18px}
+.stages{list-style:none;padding:0;margin:12px 0 0;display:grid;gap:6px}
+.stage i{font-style:normal;display:inline-block;width:18px}
+.stage.pass{color:var(--brand)}.stage.current{font-weight:800}.stage.pending{color:var(--muted)}
+.tabs{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:6px}
+.artifact{max-height:420px;overflow:auto}
+.badge.grey{background:#f0f1f2;color:#555}
+.sources table{width:100%;border-collapse:collapse;font-size:13px}.sources th,.sources td{text-align:left;padding:8px 6px;border-bottom:1px solid #e6ebe8;vertical-align:top}
+.sources .url{word-break:break-all}.syncsummary{display:flex;gap:14px;flex-wrap:wrap;margin:6px 0}

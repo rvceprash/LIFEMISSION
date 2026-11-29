@@ -26,13 +26,51 @@ Firebase Console → Authentication → Sign-in method.
 This gate is client-side UX only. Protecting real data still requires backend ID-token
 verification and Firestore Security Rules (guide §7.1–7.2).
 
+## Backend API (Agentify, AgentMarket registry, AgentPass)
+
+```bash
+gcloud auth application-default login   # once; Admin SDK uses Application Default Credentials
+gcloud auth application-default set-quota-project lifemissionos   # else token checks fail with 401
+npm run dev:api                         # Express on :8787; Vite proxies /api and /oaw to it
+```
+
+Server env vars (names only; all optional for local dev): `FIREBASE_PROJECT_ID`,
+`GOOGLE_APPLICATION_CREDENTIALS`, `PORT`, `PUBLIC_BASE_URL`. Frontend: `VITE_API_BASE_URL`
+(only when the API is not same-origin).
+
+| Endpoint | Auth | Purpose |
+|---|---|---|
+| `POST /api/agentify/analyze` | ID token | SSRF-safe fetch → **probe for the site's own OAW agent** → (only if none) analyze → discover → generate → validate (NDJSON stages) |
+| `PATCH /api/agentify/drafts/:id` | owner | accept/remove capabilities, edit descriptions, confirm review |
+| `POST /api/agentify/drafts/:id/test` | owner | load the OAW network like a peer runtime |
+| `POST /api/agentify/drafts/:id/publish` | owner | re-validate, write `agents/{id}` (existing agentic sites: **import** with the publisher's original URLs) |
+| `POST /api/agents/:id/resolve` | ID token | load an imported agent's network from its original URL, like a peer runtime |
+| `GET /api/agents?q=&mine=1` | ID token | AgentMarket registry (capability id → array-contains query) |
+| `GET /api/discovery?capability=` | ID token | LifeMission discovery + server AgentPass decision |
+| `POST /api/agentpass/evaluate` | ID token | authoritative policy decision |
+| `GET /oaw/:agentId/{agent-manifest.json,links.json,<network>.network.json}` | public, CORS | published OAW artifacts |
+
+Firestore (`firestore.rules`, `firestore.indexes.json`): browsers have no direct access; the backend
+is the only reader/writer. Collections: `agentifyJobs`, `agents`, `verifications`, `auditEvents`.
+
+**Existing agentic sites.** If a website already publishes `agent-manifest.json` (checked in the page's own
+directory, then each parent directory, so sub-path sites such as GitHub Pages are found), Agentify reads and
+validates the site's manifest, every network, peers, actions (module read as text, never executed), bridge and
+deployment, and offers **Import to AgentMarket** as type `open-agentic-web`. It never generates a replacement
+companion; publishing a companion for such a site is refused (409). Regression test: `server/oaw/existing.test.ts`
+(CONTINUITY snapshot in `server/test/fixtures/continuity/`).
+
+OAW validation uses the reference runtime's validator, vendored unmodified in
+`server/vendor/oaw/` (Apache-2.0; see `PROVENANCE.md`).
+
 ## Scripts
 
 | Command | What it does |
 |---|---|
-| `npm run dev` | Dev server |
-| `npm run typecheck` | TypeScript check |
-| `npm test` | Unit + component tests (Vitest) |
+| `npm run dev` | Vite dev server |
+| `npm run dev:api` | Express API (watch mode) |
+| `npm run typecheck` | TypeScript check (web + server) |
+| `npm test` | Web + server tests (Vitest) |
 | `npm run build` | Type check + production build to `dist/` |
 | `npm run preview` | Serve the production build |
 

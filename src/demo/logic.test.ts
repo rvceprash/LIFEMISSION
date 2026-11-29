@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { evaluateRequest } from "./policy";
 import { parseQuery, searchAgents } from "./search";
-import { analyzeBusiness, businessNameFromUrl, toManifest } from "./agentify";
 import { createSeedMission, seedAgents } from "./seed";
 import type { AuthorityRequest } from "../types/mission";
 
@@ -41,21 +40,5 @@ describe("searchAgents", () => {
   });
   it("matches agent type", () => {
     expect(searchAgents(seedAgents, "community").every((a) => a.type === "community")).toBe(true);
-  });
-});
-
-describe("agentify demo analysis", () => {
-  it("derives a business name from the URL", () => {
-    expect(businessNameFromUrl("https://bluegrassbakery.example")).toBe("Bluegrass Bakery");
-  });
-  it("flags transactional capabilities for approval", () => {
-    const a = analyzeBusiness(
-      "https://bluegrassbakery.example",
-      "Browse products, check store hours, request a custom cake quote, place an order.",
-    );
-    expect(a.capabilities.map((c) => c.id)).toEqual([
-      "bluegrassbakery.product", "bluegrassbakery.hour", "bluegrassbakery.quote", "bluegrassbakery.order",
-    ]);
-    expect(toManifest(a).approval).toEqual(["bluegrassbakery.order"]);
   });
 });

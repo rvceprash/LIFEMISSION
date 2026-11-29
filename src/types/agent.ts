@@ -1,4 +1,5 @@
 export type AgentType =
+  | "open-agentic-web"
   | "community"
   | "lifemission-native"
   | "api-connected"
