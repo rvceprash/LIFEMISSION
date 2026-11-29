@@ -1,0 +1,7 @@
+{
+  "protocol": "nsdeploy-agent-mcp/v1",
+  "network": "lifemission",
+  "front_man": "lifemission_orchestrator",
+  "available": false,
+  "reason": "LifeMission publishes a static browser-executed network; a public MCP facade requires an application host."
+}

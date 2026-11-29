@@ -1,5 +1,11 @@
-import type { AgentifyDraft, RegistryAgent, VerificationStatus } from "../../shared/agentify";
+import type { AgentActivityEvent, AgentifyDraft, RegistryAgent, VerificationStatus } from "../../shared/agentify";
 import type { AgentSource } from "../../shared/sources";
+import type { Mission } from "../../shared/missions";
+
+export interface AgentObservation {
+  agentId: string;
+  credentialGate: { firstObservedAt: string; lastObservedAt: string; count: number } | null;
+}
 
 export interface VerificationRecord {
   id: string;
@@ -67,5 +73,26 @@ export interface Store {
   };
   audit: {
     append(event: AuditEvent): Promise<void>;
+  };
+  /** missions/{id}: mission + generated plan (owner-only through the API). */
+  missions: {
+    get(id: string): Promise<Mission | null>;
+    put(mission: Mission): Promise<void>;
+    listForUser(uid: string, limit: number): Promise<Mission[]>;
+  };
+  /**
+   * agentObservations/{agentId}: what LifeMission has OBSERVED when it called an agent (e.g. it answered with
+   * a credential gate). Evidence for mission usability; never contains payloads or credentials.
+   */
+  observations: {
+    listAll(): Promise<AgentObservation[]>;
+    recordCredentialGate(agentId: string, at: string): Promise<void>;
+  };
+  /** agentActivity: execution attempts, one record per step. */
+  activity: {
+    append(event: AgentActivityEvent): Promise<void>;
+    /** Most recent events for a user (single-field query; sorted server-side). */
+    listForUser(uid: string, limit: number): Promise<AgentActivityEvent[]>;
+    listForExecution(executionId: string): Promise<AgentActivityEvent[]>;
   };
 }

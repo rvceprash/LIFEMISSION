@@ -13,6 +13,7 @@
     "registry:dedupe": "tsx server/scripts/dedupeRegistry.ts"
   },
   "dependencies": {
+    "@anthropic-ai/sdk": "^1.14.0",
     "cheerio": "^1.2.0",
     "express": "^5.3.0",
     "firebase": "^13.4.0",

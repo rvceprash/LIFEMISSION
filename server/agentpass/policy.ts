@@ -59,6 +59,13 @@ export function evaluateCapability(agent: RegistryAgent | null, req: EvaluationR
     });
   }
   if (cap.mode === "read") return base({ ...common, decision: "allowed", reasons: ["Read-only capability."] });
+  if (cap.mode === "action" && (ex?.kind === "a2a-agent" || ex?.kind === "mcp-server")) {
+    return base({
+      ...common,
+      decision: "approval_required",
+      reasons: [`Sending a task to the third-party ${ex.kind === "a2a-agent" ? "A2A agent" : "MCP server"} at ${new URL(ex.runtimeUrl).host} requires the user's explicit approval.`],
+    });
+  }
   if (cap.mode === "action" && ex?.kind === "oaw-peer-network") {
     return base({
       ...common,

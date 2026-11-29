@@ -1,4 +1,4 @@
-import type { AgentAvailability, AgentCapability, CheckResult, OawReadiness, RegistryAgent, VerificationStatus } from "../../../shared/agentify";
+import type { AgentAvailability, AgentCapability, CheckResult, ExecutionReadinessInfo, OawReadiness, RegistryAgent, VerificationStatus } from "../../../shared/agentify";
 
 export function ModeBadge({ mode }: { mode: AgentCapability["mode"] }) {
   return <span className={`badge mode-${mode}`}>{mode.toUpperCase()}</span>;
@@ -11,7 +11,8 @@ export function ExecutionLabel({ cap }: { cap: Pick<AgentCapability, "executable
     return cap.executable ? <span className="small trust">✓ Executable · OAW peer network (original URL)</span> : <span className="small muted">○ Network not loadable</span>;
   }
   if (ex?.kind === "a2a-agent" || ex?.kind === "mcp-server") {
-    return <span className="small muted">○ {ex.kind === "a2a-agent" ? "A2A" : "MCP"} · execution adapter not supported</span>;
+    const p = ex.kind === "a2a-agent" ? "A2A" : "MCP";
+    return cap.executable ? <span className="small trust">✓ Executable · {p}</span> : <span className="small muted">○ {p} · not executable now</span>;
   }
   if (ex?.kind === "oaw-site-action") {
     return cap.executable
@@ -133,5 +134,22 @@ export function ProtocolBadges({ agent }: { agent: Pick<RegistryAgent, "protocol
         </span>
       ))}
     </>
+  );
+}
+
+const PROTO: Record<string, string> = { a2a: "A2A", mcp: "MCP", "open-agentic-web": "Open Agentic Web" };
+
+/** Live execution state from the backend's readiness classifier. A valid card alone never reads as executable. */
+export function ExecutionStateLabel({ state }: { state: ExecutionReadinessInfo }) {
+  const p = state.protocol ? ` · ${PROTO[state.protocol] ?? state.protocol}` : "";
+  const label =
+    state.state === "EXECUTABLE_NOW" ? `✓ Executable${p}`
+    : state.state === "ADAPTER_REQUIRED" ? `○ Adapter required${p}`
+    : state.state === "DISCOVERY_ONLY" ? "○ Discovery only"
+    : `✕ Unavailable${p}`;
+  return (
+    <span className={state.state === "EXECUTABLE_NOW" ? "trust" : "muted"} title={state.reasons.join(" ")}>
+      {label}
+    </span>
   );
 }

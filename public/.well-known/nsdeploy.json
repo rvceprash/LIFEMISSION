@@ -1,0 +1,18 @@
+{
+  "protocol": "nsdeploy-link/v1",
+  "exports": [
+    {
+      "network": "lifemission",
+      "front_man": "lifemission_orchestrator",
+      "aliases": [
+        "lifemission",
+        "lifemission_orchestrator"
+      ],
+      "url": "lifemission"
+    }
+  ],
+  "imports": [],
+  "link_updates": {
+    "mode": "browser-local"
+  }
+}

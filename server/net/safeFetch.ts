@@ -132,7 +132,15 @@ interface HopResponse {
   headers: Record<string, string>;
 }
 
-function requestOnce(url: URL, pinned: ResolvedAddress, opts: Required<SafeFetchOptions>, deadline: number, readBody: boolean): Promise<HopResponse> {
+interface SendOptions {
+  method: "POST";
+  body: string;
+  headers: Record<string, string>;
+  /** Read the body of non-2xx responses too (JSON-RPC errors may arrive with 4xx/5xx). */
+  readErrorBody: boolean;
+}
+
+function requestOnce(url: URL, pinned: ResolvedAddress, opts: Required<SafeFetchOptions>, deadline: number, readBody: boolean, send?: SendOptions): Promise<HopResponse> {
   return new Promise((resolve, reject) => {
     const remaining = deadline - Date.now();
     if (remaining <= 0) return reject(new AgentifyError("TIMEOUT"));
@@ -149,9 +157,11 @@ function requestOnce(url: URL, pinned: ResolvedAddress, opts: Required<SafeFetch
     const req = mod.request(
       url,
       {
-        method: "GET",
+        method: send?.method ?? "GET",
         lookup,
         headers: {
+          ...(send?.headers ?? {}),
+          ...(send ? { "Content-Length": String(Buffer.byteLength(send.body)) } : {}),
           "User-Agent": USER_AGENT,
           Accept: opts.accept.join(", "),
           "Accept-Encoding": "gzip, deflate, br",
@@ -166,7 +176,7 @@ function requestOnce(url: URL, pinned: ResolvedAddress, opts: Required<SafeFetch
           res.resume();
           return resolve({ status, location: String(res.headers.location), contentType, headers: pickHeaders(res.headers) });
         }
-        if (!readBody || status < 200 || status >= 300) {
+        if (!readBody || ((status < 200 || status >= 300) && !send?.readErrorBody)) {
           res.resume();
           return resolve({ status, contentType, headers: pickHeaders(res.headers) });
         }
@@ -198,7 +208,7 @@ function requestOnce(url: URL, pinned: ResolvedAddress, opts: Required<SafeFetch
     const timer = setTimeout(() => req.destroy(new AgentifyError("TIMEOUT")), remaining);
     req.on("close", () => clearTimeout(timer));
     req.on("error", (e) => reject(e instanceof AgentifyError ? e : new AgentifyError("UNREACHABLE", undefined, e.message)));
-    req.end();
+    req.end(send?.body);
   });
 }
 
@@ -271,4 +281,41 @@ export async function safeFetch(input: string | URL, options: SafeFetchOptions =
       headers: res.headers,
     };
   }
+}
+
+/** Request headers a caller may set on a safe POST (never cookies or credentials). */
+const ALLOWED_POST_HEADERS = new Set(["content-type", "accept", "a2a-version"]);
+
+export interface SafePostResult {
+  url: string;
+  status: number;
+  contentType: string;
+  body: string;
+  bytes: number;
+  headers: Record<string, string>;
+}
+
+/**
+ * POSTs a JSON body to a public endpoint with the same protections as safeFetch: URL/scheme/port
+ * validation, DNS resolution against the address policy, connection pinned to the validated IP,
+ * timeout and size cap. Redirects are NOT followed (a redirect is returned as an error status).
+ * Only allow-listed headers are sent; no cookies, no Authorization. Non-2xx bodies are returned
+ * (status included) so protocol errors can be parsed.
+ */
+export async function safePostJson(input: string, body: string, headers: Record<string, string>, options: SafeFetchOptions = {}): Promise<SafePostResult> {
+  const opts: Required<SafeFetchOptions> = {
+    resolver: options.resolver ?? defaultResolver,
+    isBlocked: options.isBlocked ?? isBlockedAddress,
+    timeoutMs: options.timeoutMs ?? DEFAULTS.timeoutMs,
+    maxBytes: options.maxBytes ?? DEFAULTS.maxBytes,
+    maxRedirects: 0,
+    allowedPorts: options.allowedPorts ?? DEFAULTS.allowedPorts,
+    accept: options.accept ?? ["application/json"],
+  };
+  const url = normalizeUrl(input, opts.allowedPorts);
+  const safeHeaders = Object.fromEntries(Object.entries(headers).filter(([k]) => ALLOWED_POST_HEADERS.has(k.toLowerCase())));
+  const pinned = await resolveSafe(url, opts.resolver, opts.isBlocked);
+  const res = await requestOnce(url, pinned, opts, Date.now() + opts.timeoutMs, true, { method: "POST", body, headers: safeHeaders, readErrorBody: true });
+  const buf = res.body ?? Buffer.alloc(0);
+  return { url: url.toString(), status: res.status, contentType: res.contentType.split(";")[0], body: decode(buf, res.contentType), bytes: buf.length, headers: res.headers };
 }

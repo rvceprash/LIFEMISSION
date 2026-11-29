@@ -7,15 +7,27 @@ import { serveArtifact } from "./agentify/generate";
 import { evaluateCapability } from "./agentpass/policy";
 import { createSourceService } from "./registry/sources";
 import { isDiscoverable } from "./registry/externalAgents";
+import { classifyExecution } from "./execution/readiness";
+import { createExecutionRouter } from "./execution/router";
+import type { ExecutionReadinessState } from "../shared/agentify";
 import type { AgentSource } from "../shared/sources";
+import { missionResults, type Mission, type PlanningStreamEvent } from "../shared/missions";
+import { createMissionPlanner, PlannerError } from "./planner/planner";
+import type { LlmClient } from "./planner/llm";
+import { OawActivityError, sanitizeOawActivity } from "./activity/oawActivity";
 
 export type VerifyToken = (idToken: string) => Promise<{ uid: string }>;
 
 export interface AppDeps extends ServiceDeps {
+  /** POST /api/agents/:id/test-execution. Default: on unless NODE_ENV=production. */
+  enableTestExecution?: boolean;
+  a2aTimeoutMs?: number;
   /** NANDA sources require HTTPS; tests relax this for a local fixture server. */
   requireHttps?: boolean;
   sleep?: (ms: number) => Promise<void>;
   verifyToken: VerifyToken;
+  /** Mission planner LLM (server-side only). null/undefined: planning returns 503 PLANNER_NOT_CONFIGURED. */
+  llm?: LlmClient | null;
   /** Max analyze requests per user per minute (analysis performs outbound fetches). */
   analyzeRateLimit?: number;
 }
@@ -54,7 +66,17 @@ export function createApp(deps: AppDeps) {
   const app = express();
   const service = createAgentifyService(deps);
   const sources = createSourceService(deps);
+  const router = createExecutionRouter({
+    store: deps.store,
+    fetchOptions: deps.fetchOptions,
+    now: deps.now,
+    a2aTimeoutMs: deps.a2aTimeoutMs,
+    requireHttps: deps.requireHttps,
+    disabledSources: () => sources.disabledIds(),
+    oawExecutionPlan: (uid, agentId, capabilityId) => service.executionPlan(uid, agentId, capabilityId),
+  });
   const store = deps.store;
+  const planner = createMissionPlanner({ store, llm: deps.llm ?? null, now: deps.now, requireHttps: deps.requireHttps, disabledSources: () => sources.disabledIds(), executeAgent: (r) => router.executeAgent(r) });
   app.disable("x-powered-by");
   app.use(express.json({ limit: "32kb" }));
 
@@ -168,7 +190,8 @@ export function createApp(deps: AppDeps) {
     if (q && !CAPABILITY_ID.test(q)) agents = agents.filter((a) => matchesText(a, q));
     if (req.query.type) agents = agents.filter((a) => a.type === req.query.type);
     if (req.query.verificationStatus) agents = agents.filter((a) => a.verificationStatus === req.query.verificationStatus);
-    res.json({ agents: agents.map((a) => toPublic(a, req.uid)) });
+    const disabled = await sources.disabledIds();
+    res.json({ agents: agents.map((a) => ({ ...toPublic(a, req.uid), executionState: classifyExecution(a, disabled, { requireHttps: deps.requireHttps }) })) });
   });
 
   // LifeMission → external network: load an imported agent's network from its ORIGINAL URL.
@@ -232,6 +255,134 @@ export function createApp(deps: AppDeps) {
   );
 
   app.delete("/api/agents/:id/agentify-import", draftRoute(async (uid, id) => ({ agent: toPublic(await service.withdrawImport(uid, id), uid) })));
+
+  // ---------- Execution (router → AgentPass → protocol adapter) ----------
+  app.get(
+    "/api/agents/execution-readiness",
+    route(async () => {
+      const disabled = await sources.disabledIds();
+      const groups: Record<ExecutionReadinessState, { id: string; name: string; protocol: string | null; adapter: string | null; endpointDomain: string | null; reasons: string[] }[]> = {
+        EXECUTABLE_NOW: [],
+        ADAPTER_REQUIRED: [],
+        DISCOVERY_ONLY: [],
+        UNAVAILABLE: [],
+      };
+      for (const a of await store.agents.listAll(2000)) {
+        const r = classifyExecution(a, disabled, { requireHttps: deps.requireHttps });
+        groups[r.state].push({ id: a.id, name: a.name, protocol: r.protocol, adapter: r.adapter, endpointDomain: r.endpoint ? new URL(r.endpoint).host : null, reasons: r.reasons });
+      }
+      return { counts: Object.fromEntries(Object.entries(groups).map(([k, v]) => [k, v.length])), groups };
+    }),
+  );
+
+  const execute = (missionOf: (req: AuthedRequest) => string) =>
+    route(async (req) => {
+      const agent = await store.agents.get(String(req.params.id));
+      if (!agent || agent.status !== "PUBLISHED") throw new HttpError(404, "NOT_FOUND", "Agent not found.");
+      const body = req.body ?? {};
+      const capabilityId =
+        typeof body.capabilityId === "string" && body.capabilityId
+          ? body.capabilityId.slice(0, 200)
+          : (agent.capabilities.find((c) => c.executable && c.mode === "read") ?? agent.capabilities.find((c) => c.executable) ?? agent.capabilities[0])?.id ?? "";
+      return {
+        result: await router.executeAgent({
+          agent,
+          capabilityId,
+          input: { message: typeof body.message === "string" ? body.message : "" },
+          missionId: missionOf(req),
+          authorization: { uid: req.uid!, approved: body.approve === true },
+        }),
+      };
+    }, true);
+  app.post("/api/agents/:id/execute", execute((req) => (typeof req.body?.missionId === "string" && req.body.missionId ? req.body.missionId.slice(0, 100) : "adhoc")));
+  // Development helper: the SAME router/AgentPass/adapters, without creating a mission.
+  if (deps.enableTestExecution ?? process.env.NODE_ENV !== "production") {
+    app.post("/api/agents/:id/test-execution", execute(() => `test-${new Date().toISOString().slice(0, 10)}`));
+  }
+  app.get(
+    "/api/activity",
+    route(async (req) => {
+      const executionId = String(req.query.executionId ?? "");
+      const events = executionId ? (await store.activity.listForExecution(executionId)).filter((e) => e.actorUid === req.uid) : await store.activity.listForUser(req.uid!, 200);
+      return { events: events.map(({ actorUid: _u, ...rest }) => rest) };
+    }),
+  );
+
+  // OAW BROWSER runtime evidence. The peer networks already ran in the user's browser via the official
+  // runtime; this only persists the sanitized trace. It never fetches, proxies or executes a peer.
+  app.post(
+    "/api/activity/oaw",
+    route(async (req) => {
+      let events;
+      try {
+        events = sanitizeOawActivity(req.body, req.uid!, deps.now?.() ?? new Date());
+      } catch (e) {
+        if (e instanceof OawActivityError) throw new HttpError(400, "INVALID_REQUEST", e.message);
+        throw e;
+      }
+      for (const e of events) await store.activity.append(e);
+      return { stored: events.length, executionId: events[0].executionId };
+    }, true),
+  );
+
+  // ---------- LifeMission missions: ONE planning service for every entry point ----------
+  // Planning never executes an agent; it returns a plan for the user to inspect (PLAN_READY / AWAITING_APPROVAL).
+  const missionToPublic = ({ ownerUid: _o, ...m }: Mission) => ({ ...m, results: missionResults(m) });
+  const missionRoute = (fn: (req: AuthedRequest) => Promise<unknown>, limited = false) => async (req: AuthedRequest, res: Response) => {
+    if (limited && rateLimited(req.uid!)) return void res.status(429).json({ code: "RATE_LIMITED", message: "Too many missions. Wait a minute and try again." });
+    try {
+      res.json(await fn(req));
+    } catch (e) {
+      if (e instanceof PlannerError) return void res.status(e.status).json({ code: e.code, message: e.message, ...(e.missionId ? { missionId: e.missionId } : {}) });
+      console.error("[missions] route failed", (e as Error).message);
+      res.status(500).json({ code: "INTERNAL", message: "Something went wrong." });
+    }
+  };
+  app.post("/api/missions", async (req: AuthedRequest, res: Response) => {
+    // Accept: application/x-ndjson streams the planner's REAL stages, then the mission (same pattern as Agentify).
+    if (!String(req.get("accept") ?? "").includes("application/x-ndjson")) {
+      return missionRoute(async (r) => ({ mission: missionToPublic(await planner.planMission(r.uid!, r.body?.request)) }), true)(req, res);
+    }
+    if (rateLimited(req.uid!)) return void res.status(429).json({ code: "RATE_LIMITED", message: "Too many missions. Wait a minute and try again." });
+    res.status(200).set({ "Content-Type": "application/x-ndjson", "Cache-Control": "no-cache" });
+    res.flushHeaders();
+    const send = (e: PlanningStreamEvent) => res.write(`${JSON.stringify(e)}\n`);
+    try {
+      const m = await planner.planMission(req.uid!, req.body?.request, (stage, state) => send({ type: "stage", stage, state }));
+      send({ type: "result", mission: missionToPublic(m) });
+    } catch (e) {
+      if (e instanceof PlannerError) send({ type: "error", status: e.status, code: e.code, message: e.message, ...(e.missionId ? { missionId: e.missionId } : {}) });
+      else {
+        console.error("[missions] plan failed", (e as Error).message);
+        send({ type: "error", status: 500, code: "INTERNAL", message: "Something went wrong." });
+      }
+    }
+    res.end();
+  });
+  // Mission execution router, server channel (A2A via the existing adapter). OAW tasks run in the browser instead.
+  app.post(
+    "/api/missions/:id/tasks/:taskId/execute",
+    missionRoute(async (req) => ({ mission: missionToPublic(await planner.executeTask(req.uid!, String(req.params.id), String(req.params.taskId), req.body?.approve === true)) }), true),
+  );
+  // "Try another agent": only one of the task's own validated ranked candidates; AgentPass re-evaluated.
+  app.post(
+    "/api/missions/:id/tasks/:taskId/select",
+    missionRoute(async (req) => ({ mission: missionToPublic(await planner.selectAlternative(req.uid!, String(req.params.id), String(req.params.taskId), req.body?.agentId)) })),
+  );
+  // Browser-reported result of an OAW task (the runtime ran in the user's browser; this only stores it).
+  app.post("/api/missions/:id/results", missionRoute(async (req) => ({ mission: missionToPublic(await planner.recordResult(req.uid!, String(req.params.id), req.body)) })));
+  app.get("/api/missions", missionRoute(async (req) => ({ missions: (await planner.list(req.uid!)).map(missionToPublic) })));
+  app.get("/api/missions/:id", missionRoute(async (req) => ({ mission: missionToPublic(await planner.get(req.uid!, String(req.params.id))) })));
+  app.get(
+    "/api/missions/:id/activity",
+    missionRoute(async (req) => {
+      const m = await planner.get(req.uid!, String(req.params.id));
+      // Planning (plan-<id>), browser OAW runs (oaw-<uuid>, missionId = id) and results (mission-<id>).
+      const planning = await store.activity.listForExecution(`plan-${m.id}`);
+      const rest = (await store.activity.listForUser(req.uid!, 500)).filter((e) => e.missionId === m.id && !e.executionId.startsWith("plan-"));
+      return { events: [...planning, ...rest].filter((e) => e.actorUid === req.uid).sort((a, b) => a.at.localeCompare(b.at)).map(({ actorUid: _u, ...r }) => r) };
+    }),
+  );
 
   // ---------- AgentPass: authoritative policy decision ----------
   app.post("/api/agentpass/evaluate", async (req: AuthedRequest, res) => {

@@ -1,7 +1,7 @@
 import type { MarketAgent } from "../../services/api/client";
 import { pricingLabel } from "../../../shared/agentify";
 import { AgentAvatar } from "./AgentBadges";
-import { AvailabilityBadge, ExecutionLabel, ModeBadge, OawReadinessRows, ProtocolBadges, ProvenanceLines, SourceBadge, SourceStatusBadge, VerificationStatusBadge } from "./CapabilityBadges";
+import { AvailabilityBadge, ExecutionLabel, ExecutionStateLabel, ModeBadge, OawReadinessRows, ProtocolBadges, ProvenanceLines, SourceBadge, SourceStatusBadge, VerificationStatusBadge } from "./CapabilityBadges";
 
 const initials = (name: string) =>
   name.split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0]).join("").toUpperCase() || "AG";
@@ -71,8 +71,17 @@ export function RegistryAgentCard({ agent }: { agent: MarketAgent }) {
             <b className="small"><a href={agent.networkUrl} target="_blank" rel="noopener noreferrer">{agent.networkUrl.replace(/^https?:\/\//, "")}</a></b>
           </div>
         )}
-        {agent.execution && !agent.execution.supported ? (
-          <div className="row"><span>Execution</span><b>Execution adapter not supported ({agent.execution.protocol.toUpperCase()})</b></div>
+        {agent.executionState && (
+          <div className="row">
+            <span>Execution</span>
+            <b><ExecutionStateLabel state={agent.executionState} /></b>
+          </div>
+        )}
+        {agent.executionState && agent.executionState.state !== "EXECUTABLE_NOW" && agent.executionState.reasons[0] && (
+          <div className="small muted">{agent.executionState.reasons[0]}</div>
+        )}
+        {agent.executionState || (agent.execution && !agent.execution.supported) ? (
+          agent.oaw ? <OawReadinessRows readiness={agent.oaw.readiness} /> : null
         ) : agent.oaw ? (
           <OawReadinessRows readiness={agent.oaw.readiness} />
         ) : (

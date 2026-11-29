@@ -3,6 +3,7 @@ import { getAuth } from "firebase-admin/auth";
 import { getFirestore } from "firebase-admin/firestore";
 import { createApp } from "./app";
 import { createFirestoreStore } from "./store/firestoreStore";
+import { createLlmFromEnv } from "./planner/llm";
 
 /**
  * Local/server entry point. Credentials come from Application Default Credentials
@@ -18,7 +19,11 @@ const db = getFirestore(firebase);
 db.settings({ ignoreUndefinedProperties: true });
 const auth = getAuth(firebase);
 
+// Mission planner LLM: provider/model from server env only (never logged, never sent to the browser).
+const llm = createLlmFromEnv();
+
 const app = createApp({
+  llm,
   store: createFirestoreStore(db),
   verifyToken: async (token) => ({ uid: (await auth.verifyIdToken(token, true)).uid }),
   publicBaseUrl,
@@ -26,4 +31,5 @@ const app = createApp({
 
 app.listen(port, () => {
   console.log(`[lifemission-api] listening on http://localhost:${port} (project ${projectId}, public base ${publicBaseUrl})`);
+  console.log(llm ? `[lifemission-api] mission planner LLM: ${llm.provider} · ${llm.model}` : "[lifemission-api] mission planner LLM: not configured (set ANTHROPIC_API_KEY or OPENAI_API_KEY)");
 });

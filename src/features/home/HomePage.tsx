@@ -1,25 +1,48 @@
-import { useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import { useNavigate } from "react-router-dom";
 import { useDemo } from "../../app/providers/DemoProvider";
 import { DemoNote, MetricCard } from "../../components/common/MetricCard";
 import { DEFAULT_GOAL } from "../../demo/seed";
+import { api } from "../../services/api/client";
+
+const PROTOCOL_NAMES: Record<string, string> = { "open-agentic-web": "Open Agentic Web", a2a: "A2A", mcp: "MCP" };
+
+interface RegistryMetrics {
+  agents: number;
+  executable: number;
+  protocols: string[];
+  oawExecutable: number;
+}
+
+/** Live AgentMarket metrics, derived from the registry's execution-readiness report (never hard-coded). */
+export function registryMetrics(r: { counts: Record<string, number>; groups: Record<string, { protocol: string | null }[]> }): RegistryMetrics {
+  const all = Object.values(r.groups).flat();
+  return {
+    agents: Object.values(r.counts).reduce((a, b) => a + b, 0),
+    executable: r.counts.EXECUTABLE_NOW ?? 0,
+    protocols: [...new Set(all.map((a) => a.protocol).filter((p): p is string => !!p))].map((p) => PROTOCOL_NAMES[p] ?? p),
+    oawExecutable: (r.groups.EXECUTABLE_NOW ?? []).filter((a) => a.protocol === "open-agentic-web").length,
+  };
+}
 
 const LOOP = ["Business website", "Agentify", "AgentMarket", "AgentPass", "LifeMission", "Mission accomplished"];
 
 export function HomePage() {
   const navigate = useNavigate();
-  const { agents, mission, startMission, toast } = useDemo();
+  const { toast } = useDemo();
   const [goal, setGoal] = useState(DEFAULT_GOAL);
+  const [metrics, setMetrics] = useState<RegistryMetrics | null>(null);
+  const [metricsError, setMetricsError] = useState(false);
 
-  // Metrics are derived from actual demo-session state, never invented (guide §1.3).
-  const verified = agents.filter((a) => a.verificationStatus === "verified").length;
-  const tasksDone = mission.tasks.filter((t) => t.status === "done").length;
+  useEffect(() => {
+    api.executionReadiness().then((r) => setMetrics(registryMetrics(r)), () => setMetricsError(true));
+  }, []);
 
   function onSubmit(e: FormEvent) {
     e.preventDefault();
-    startMission(goal);
-    navigate("/mission");
-    toast("Mission decomposed · 3 specialist agents discovered (demo)");
+    // The real planner (one planning workflow). The demo mission is not touched.
+    navigate("/mission", { state: { goal: goal.trim(), autoPlan: true } });
+    toast("Planning your mission with live AgentMarket…");
   }
 
   return (
@@ -43,12 +66,12 @@ export function HomePage() {
       </div>
 
       <div className="section">
-        <DemoNote>Demo session metrics · derived from in-browser seed data</DemoNote>
-        <div className="grid g4" style={{ marginTop: 8 }}>
-          <MetricCard value={agents.length} label="Agents in demo registry" />
-          <MetricCard value={`${verified}/${agents.length}`} label="Passports verified" />
-          <MetricCard value={tasksDone} label="Mission tasks completed" />
-          <MetricCard value={`$${mission.committed.toLocaleString("en-US")}`} label="Authorized value · sandbox" />
+        <DemoNote>{metricsError ? "Live AgentMarket metrics unavailable (API not reachable)" : "Live AgentMarket registry"}</DemoNote>
+        <div className="grid g4" style={{ marginTop: 8 }} aria-label="AgentMarket metrics">
+          <MetricCard value={metrics ? metrics.agents : "—"} label="Agents discovered" />
+          <MetricCard value={metrics ? metrics.executable : "—"} label="Executable agents" />
+          <MetricCard value={metrics ? metrics.protocols.length : "—"} label={metrics?.protocols.length ? `Protocols represented (${metrics.protocols.join(", ")})` : "Protocols represented"} />
+          <MetricCard value={metrics ? metrics.oawExecutable : "—"} label="Executable Open Agentic Web networks" />
         </div>
       </div>
 

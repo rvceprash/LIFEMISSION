@@ -1,11 +1,12 @@
 import type { Firestore } from "firebase-admin/firestore";
-import type { AgentifyDraft, RegistryAgent } from "../../shared/agentify";
+import type { AgentActivityEvent, AgentifyDraft, RegistryAgent } from "../../shared/agentify";
 import type { AgentSource } from "../../shared/sources";
-import type { Store, VerificationRecord } from "./types";
+import type { Mission } from "../../shared/missions";
+import type { AgentObservation, Store, VerificationRecord } from "./types";
 
 /**
  * Firestore-backed Store (Admin SDK, server only).
- * Collections: agentifyJobs, agents, verifications, auditEvents, agentSources, agentArchive.
+ * Collections: agentifyJobs, agents, verifications, auditEvents, agentSources, agentArchive, agentActivity, missions.
  * Indexes used: see firestore.indexes.json
  *  - agents: status ASC, publishedAt DESC         (listPublished)
  *  - agents: capabilityIds CONTAINS, status ASC   (findPublishedByCapability)
@@ -17,6 +18,9 @@ export function createFirestoreStore(db: Firestore): Store {
   const audit = db.collection("auditEvents");
   const sources = db.collection("agentSources");
   const archive = db.collection("agentArchive");
+  const activity = db.collection("agentActivity");
+  const missions = db.collection("missions");
+  const observations = db.collection("agentObservations");
 
   return {
     drafts: {
@@ -68,5 +72,32 @@ export function createFirestoreStore(db: Firestore): Store {
       put: async (r) => void (await verifications.doc(r.id).set(r)),
     },
     audit: { append: async (e) => void (await audit.add(e)) },
+    missions: {
+      get: async (id) => {
+        const s = await missions.doc(id).get();
+        return s.exists ? (s.data() as Mission) : null;
+      },
+      put: async (m) => void (await missions.doc(m.id).set(m)),
+      // Equality-only query (automatic single-field index); ordering is done here.
+      listForUser: async (uid, limit) =>
+        (await missions.where("ownerUid", "==", uid).limit(200).get()).docs.map((d) => d.data() as Mission).sort((a, b) => b.createdAt.localeCompare(a.createdAt)).slice(0, limit),
+    },
+    observations: {
+      listAll: async () => (await observations.limit(2000).get()).docs.map((d) => d.data() as AgentObservation),
+      recordCredentialGate: async (agentId, at) => {
+        const ref = observations.doc(agentId);
+        await db.runTransaction(async (tx) => {
+          const cur = ((await tx.get(ref)).data() as AgentObservation | undefined) ?? { agentId, credentialGate: null };
+          tx.set(ref, { agentId, credentialGate: { firstObservedAt: cur.credentialGate?.firstObservedAt ?? at, lastObservedAt: at, count: (cur.credentialGate?.count ?? 0) + 1 } });
+        });
+      },
+    },
+    activity: {
+      append: async (e) => void (await activity.doc(e.id).set(e)),
+      // Equality-only queries (automatic single-field indexes); ordering is done here.
+      listForUser: async (uid, limit) =>
+        (await activity.where("actorUid", "==", uid).limit(500).get()).docs.map((d) => d.data() as AgentActivityEvent).sort((a, b) => b.at.localeCompare(a.at)).slice(0, limit),
+      listForExecution: async (id) => (await activity.where("executionId", "==", id).get()).docs.map((d) => d.data() as AgentActivityEvent).sort((a, b) => a.at.localeCompare(b.at)),
+    },
   };
 }

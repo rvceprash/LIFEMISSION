@@ -255,7 +255,7 @@ export function createSourceService(deps: SourceServiceDeps) {
       const ingestion = { kind: "source-sync" as const, sourceId: source.id, sourceName: source.name, sourceType: source.sourceType, sourceUrl: source.sourceUrl, nanda: item.nanda ?? null };
       let u: UpsertResult | null = null;
       if (item.kind === "oaw") u = await upsertExternalAgent(store, { site: item.site, network: item.network, load: item.load, ingestion, actorUid: uid }, at);
-      else if (item.kind === "card") u = await upsertCardAgent(store, { card: item.card, publisher: item.publisher, ingestion, actorUid: uid }, at);
+      else if (item.kind === "card") u = await upsertCardAgent(store, { card: item.card, publisher: item.publisher, ingestion, actorUid: uid, requireHttps: deps.requireHttps ?? true }, at);
       else if (item.kind === "card-unavailable") u = await markCardUnavailable(store, item.protocol, item.cardUrl, ingestion, uid, item.reason, at);
       else if (item.kind === "unsupported") {
         unsupported++;

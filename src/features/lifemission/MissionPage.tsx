@@ -1,14 +1,23 @@
-import { useNavigate } from "react-router-dom";
+import { useState } from "react";
+import { useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import { useDemo } from "../../app/providers/DemoProvider";
 import { AgentAvatar, AgentTypeBadge } from "../../components/agent/AgentBadges";
 import { ActivityTimeline } from "../activity/ActivityTimeline";
 import { CapabilityDiscovery } from "./CapabilityDiscovery";
+import { MissionPlanner } from "./MissionPlanner";
 import type { MissionTask } from "../../types/mission";
+import type { OawRuntimeModules } from "../../oaw/lifemissionOaw";
 
 const ICON: Record<MissionTask["status"], string> = { done: "✓", waiting_approval: "⚠", pending: "◌", denied: "✕" };
 
-export function MissionPage() {
+/** `runtimeModules` lets tests inject the official OAW runtime; the browser loads it from /runtime/. */
+export function MissionPage({ runtimeModules }: { runtimeModules?: OawRuntimeModules } = {}) {
+  const [showDemo, setShowDemo] = useState(false);
+  const [hasReal, setHasReal] = useState(false);
   const navigate = useNavigate();
+  const location = useLocation();
+  const [params] = useSearchParams();
+  const entry = (location.state ?? {}) as { goal?: string; autoPlan?: boolean };
   const { mission, agents, activity, openAuthorization } = useDemo();
   const agentById = (id?: string) => agents.find((a) => a.id === id);
 
@@ -20,6 +29,21 @@ export function MissionPage() {
 
   return (
     <section>
+      {/* One mission entry point: Home "Build my agent team" and top-bar "Start a mission" both land here. */}
+      <MissionPlanner key={location.key} initialGoal={entry.goal ?? ""} autoPlan={entry.autoPlan === true} initialMissionId={params.get("missionId")} onMission={(m) => setHasReal(!!m)} runtimeModules={runtimeModules} />
+
+      {/* The demo uses simulated agents and money. It is never shown as, or mixed into, a real mission. */}
+      <div className="section">
+        <button type="button" className="btn" aria-expanded={showDemo} onClick={() => setShowDemo((v) => !v)}>
+          {showDemo ? "Hide demo mission" : "View demo mission (simulated)"}
+        </button>
+        {!hasReal && !showDemo && <span className="small muted" style={{ marginLeft: 8 }}>A scripted walkthrough with simulated agents and sandbox money.</span>}
+      </div>
+      {showDemo && (
+      <>
+      <div className="section">
+        <span className="badge gold">DEMO · SIMULATED</span> <span className="eyebrow">Demo mission (in-browser seed data, simulated agents and money)</span>
+      </div>
       <div className="grid g3">
         <div className="card" style={{ gridColumn: "span 2" }}>
           <div className="row">
@@ -68,7 +92,7 @@ export function MissionPage() {
               <div key={a.id} className="agent">
                 <AgentAvatar initials={a.initials} />
                 <div>
-                  <h4>{a.name}</h4>
+                  <h4>{a.name} <span className="badge gold">Demo</span></h4>
                   <p>{a.category}</p>
                   <div className="badges">
                     <AgentTypeBadge type={a.type} />
@@ -112,6 +136,9 @@ export function MissionPage() {
           </div>
         </div>
       </div>
+
+      </>
+      )}
 
       <div className="section">
         <CapabilityDiscovery />

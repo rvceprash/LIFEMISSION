@@ -252,6 +252,17 @@ export function hasLivePath(a: RegistryAgent, disabledSources: Set<string>): { o
  * Whether LifeMission may discover/select an agent for execution. Historical records are kept;
  * this is the gate that keeps removed, failed, unavailable and disabled-only agents out.
  */
+/** Registry-level gate (status, validation, verification, provenance paths, availability), independent of protocol. */
+export function registryGate(a: RegistryAgent, disabledSources: Set<string>): { ok: boolean; reason: string } {
+  if (a.status !== "PUBLISHED") return { ok: false, reason: `Status is ${a.status}.` };
+  if (a.sourceStatus === "invalid") return { ok: false, reason: "Failed validation at its last check." };
+  if (a.verificationStatus === "FAILED" || a.verificationStatus === "UNVERIFIED") return { ok: false, reason: `Verification is ${a.verificationStatus}.` };
+  const live = hasLivePath(a, disabledSources);
+  if (!live.ok) return live;
+  if (a.availability?.status === "unavailable") return { ok: false, reason: `Unavailable: ${a.availability.reason}` };
+  return { ok: true, reason: "" };
+}
+
 export function isDiscoverable(a: RegistryAgent, disabledSources: Set<string>): { ok: boolean; reason: string } {
   if (a.status !== "PUBLISHED") return { ok: false, reason: `Status is ${a.status}.` };
   if (a.sourceStatus === "invalid") return { ok: false, reason: "Failed validation at its last check." };

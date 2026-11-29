@@ -256,6 +256,7 @@ export function parseCard(declared: "a2a" | "mcp", cardUrl: string, body: string
   let endpoint: string | null;
   let auth: string[] = [];
   let skills: ExternalCardRecord["skills"] = [];
+  const a2aExtra: Pick<ExternalCardRecord, "interfaces" | "protocolVersion" | "authRequired" | "inputModes"> = {};
   if (protocol === "a2a") {
     // A2A 0.3: top-level url. A2A 1.0: supportedInterfaces[].url (also additionalInterfaces).
     endpoint = httpUrl(c.url) ?? firstUrl(c.supportedInterfaces) ?? firstUrl(c.additionalInterfaces);
@@ -265,6 +266,24 @@ export function parseCard(declared: "a2a" | "mcp", cardUrl: string, body: string
     skills = (Array.isArray(c.skills) ? c.skills : []).filter(isObj).slice(0, 50).map((s) => ({ id: str(s.id, 80), name: str(s.name, 120), description: str(s.description, 300) }));
     const a = isObj(c.authentication) ? c.authentication : null;
     auth = [...(a && Array.isArray(a.schemes) ? a.schemes.map((x) => str(x, 40)) : []), ...(isObj(c.securitySchemes) ? Object.keys(c.securitySchemes).map((x) => str(x, 40)) : [])];
+    const legacy = a && Array.isArray(a.schemes) ? a.schemes.map((x) => str(x, 40).toLowerCase()).filter((x) => x && x !== "none" && x !== "public") : [];
+    const required = (v: unknown) => Array.isArray(v) && v.some((r) => isObj(r) && Object.keys(r).length > 0);
+    a2aExtra.authRequired = required(c.security) || required(c.securityRequirements) || legacy.length > 0;
+    a2aExtra.protocolVersion = str(c.protocolVersion, 20) || null;
+    a2aExtra.inputModes = Array.isArray(c.defaultInputModes) ? c.defaultInputModes.filter((m) => typeof m === "string").slice(0, 20).map((m) => str(m, 80)) : [];
+    const ifaces: NonNullable<ExternalCardRecord["interfaces"]> = [];
+    for (const list of [c.supportedInterfaces, c.additionalInterfaces]) {
+      for (const i of Array.isArray(list) ? list.filter(isObj) : []) {
+        const u = httpUrl(i.url);
+        if (u) ifaces.push({ url: u, binding: str(i.protocolBinding ?? i.transport ?? i.protocol, 60) || "JSONRPC", version: str(i.protocolVersion ?? i.version, 20) || a2aExtra.protocolVersion });
+      }
+    }
+    // A2A 0.3: the top-level url speaks preferredTransport (default JSONRPC) at protocolVersion.
+    const top = httpUrl(c.url);
+    if (top && !ifaces.some((i) => i.url === top && i.version === a2aExtra.protocolVersion)) {
+      ifaces.push({ url: top, binding: str(c.preferredTransport, 60) || "JSONRPC", version: a2aExtra.protocolVersion });
+    }
+    a2aExtra.interfaces = ifaces.slice(0, 10);
   } else {
     const t = isObj(c.transport) ? c.transport : null;
     // MCP server card: transport.url; MCP registry server.json: remotes[].url.
@@ -286,12 +305,49 @@ export function parseCard(declared: "a2a" | "mcp", cardUrl: string, body: string
     provider: p ? { organization: str(p.organization, 160) || null, url: httpUrl(p.url) } : null,
     skills,
     authentication: auth.filter(Boolean),
+    ...a2aExtra,
+    endpointCheck: null,
     valid: errors.length === 0,
     errors,
     warnings,
     sha256: sha256(body),
     fetchedAt: at,
   };
+}
+
+/** Versions/bindings the A2A adapter implements (from the official specification). */
+export const A2A_SUPPORTED = { binding: "JSONRPC", versions: ["1.0", "0.3"] as const };
+export const a2aMajorMinor = (v: string | null | undefined) => {
+  const m = String(v ?? "").match(/^(\d+)\.(\d+)/);
+  return m ? `${Number(m[1])}.${Number(m[2])}` : null;
+};
+
+/** Picks the interface the adapter will use: JSON-RPC, preferring 1.0, then 0.3. Never guesses a version. */
+export function selectA2AInterface(card: Pick<ExternalCardRecord, "interfaces">, requireHttps = true): { iface: { url: string; binding: string; version: string } | null; reason: string } {
+  const list = card.interfaces ?? [];
+  if (!list.length) return { iface: null, reason: "The card declares no invocation interface." };
+  const jsonrpc = list.filter((i) => i.binding.toUpperCase() === A2A_SUPPORTED.binding);
+  if (!jsonrpc.length) return { iface: null, reason: `Only unsupported bindings are advertised (${[...new Set(list.map((i) => i.binding))].join(", ")}); the adapter implements JSON-RPC.` };
+  for (const v of A2A_SUPPORTED.versions) {
+    const hit = jsonrpc.find((i) => a2aMajorMinor(i.version) === v && (!requireHttps || i.url.startsWith("https://")));
+    if (hit) return { iface: { url: hit.url, binding: "JSONRPC", version: v }, reason: "" };
+  }
+  const versions = [...new Set(jsonrpc.map((i) => i.version ?? "undeclared"))].join(", ");
+  if (requireHttps && jsonrpc.every((i) => !i.url.startsWith("https://"))) return { iface: null, reason: "The JSON-RPC endpoint is not HTTPS." };
+  return { iface: null, reason: `Unsupported or undeclared A2A version (${versions}); the adapter implements ${A2A_SUPPORTED.versions.join(" and ")}.` };
+}
+
+/** Any HTTP response (even 404/405) proves the endpoint host is reachable; network failure does not. */
+export async function probeEndpoint(url: string, o: Pick<ResolveOptions, "fetchOptions" | "now">): Promise<NonNullable<ExternalCardRecord["endpointCheck"]>> {
+  try {
+    const r = await safeFetch(url, { ...o.fetchOptions, accept: ["application/json", "text/", "application/"], maxBytes: 64 * 1024, maxRedirects: 2, timeoutMs: Math.min(o.fetchOptions?.timeoutMs ?? 6000, 6000) });
+    return { reachable: true, httpStatus: r.status, checkedAt: o.now(), error: null };
+  } catch (e) {
+    if (e instanceof AgentifyError && (e.code === "HTTP_ERROR" || e.code === "NOT_HTML" || e.code === "TOO_LARGE" || e.code === "TOO_MANY_REDIRECTS")) {
+      return { reachable: true, httpStatus: e.status ?? null, checkedAt: o.now(), error: null };
+    }
+    return { reachable: false, httpStatus: null, checkedAt: o.now(), error: e instanceof AgentifyError ? e.code : "UNREACHABLE" };
+  }
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -380,6 +436,9 @@ export async function resolveEntry(root: NandaIndexEntry, o: ResolveOptions, e: 
     try {
       const r = await fetchDoc(url, o, JSON_ACCEPT, 256 * 1024);
       const card = parseCard(protocol, r.finalUrl.split("#")[0], r.body, o.now());
+      // Reachability of the declared endpoint for cards our A2A adapter could call (no invocation).
+      const target = card.protocol === "a2a" ? selectA2AInterface(card, o.requireHttps ?? true).iface : null;
+      if (card.valid && target) card.endpointCheck = await probeEndpoint(target.url, o);
       return [{ kind: "card", name: card.name, card, publisher: e.publisher ?? root.publisher, nanda: info(card.cardUrl) }];
     } catch (err) {
       return [{ kind: "card-unavailable", name: e.displayName, protocol, cardUrl: url, reason: `Agent card unavailable: ${errMsg(err)}`, nanda: info(url) }];

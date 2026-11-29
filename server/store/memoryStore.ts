@@ -1,7 +1,8 @@
-import type { RegistryAgent } from "../../shared/agentify";
-import type { AuditEvent, Store, VerificationRecord } from "./types";
+import type { AgentActivityEvent, RegistryAgent } from "../../shared/agentify";
+import type { AgentObservation, AuditEvent, Store, VerificationRecord } from "./types";
 import type { AgentifyDraft } from "../../shared/agentify";
 import type { AgentSource } from "../../shared/sources";
+import type { Mission } from "../../shared/missions";
 
 /** Firestore set({merge:true}) semantics: nested plain objects merge, everything else replaces. */
 function merge<T extends Record<string, unknown>>(target: T, patch: Record<string, unknown>): T {
@@ -24,6 +25,9 @@ export function createMemoryStore(): Store & { auditLog: AuditEvent[]; archived:
   const sources = new Map<string, AgentSource>();
   const archive = new Map<string, RegistryAgent & { mergedInto: string; archivedAt: string }>();
   const auditLog: AuditEvent[] = [];
+  const activity: AgentActivityEvent[] = [];
+  const missions = new Map<string, Mission>();
+  const observations = new Map<string, AgentObservation>();
   const published = () =>
     [...agents.values()].filter((a) => a.status === "PUBLISHED").sort((a, b) => b.publishedAt.localeCompare(a.publishedAt));
 
@@ -62,5 +66,23 @@ export function createMemoryStore(): Store & { auditLog: AuditEvent[]; archived:
       put: async (r) => void verifications.set(r.id, clone(r)),
     },
     audit: { append: async (e) => void auditLog.push(clone(e)) },
+    missions: {
+      get: async (id) => (missions.has(id) ? clone(missions.get(id)!) : null),
+      put: async (m) => void missions.set(m.id, clone(m)),
+      listForUser: async (uid, limit) => [...missions.values()].filter((m) => m.ownerUid === uid).sort((a, b) => b.createdAt.localeCompare(a.createdAt)).slice(0, limit).map(clone),
+    },
+    observations: {
+      listAll: async () => [...observations.values()].map(clone),
+      recordCredentialGate: async (agentId, at) => {
+        const o = observations.get(agentId) ?? { agentId, credentialGate: null };
+        o.credentialGate = { firstObservedAt: o.credentialGate?.firstObservedAt ?? at, lastObservedAt: at, count: (o.credentialGate?.count ?? 0) + 1 };
+        observations.set(agentId, o);
+      },
+    },
+    activity: {
+      append: async (e) => void activity.push(clone(e)),
+      listForUser: async (uid, limit) => activity.filter((e) => e.actorUid === uid).sort((a, b) => b.at.localeCompare(a.at)).slice(0, limit).map(clone),
+      listForExecution: async (id) => activity.filter((e) => e.executionId === id).map(clone),
+    },
   };
 }

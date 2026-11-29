@@ -39,12 +39,20 @@ const apiMock = vi.hoisted(() => ({
   evaluate: vi.fn(),
   executionPlan: vi.fn(),
   previewSource: vi.fn(),
+  listActivity: vi.fn(),
+  executeAgent: vi.fn(),
   listSources: vi.fn(),
   testSource: vi.fn(),
   addSource: vi.fn(),
   syncSource: vi.fn(),
   setSourceEnabled: vi.fn(),
   getDraft: vi.fn(),
+  planMission: vi.fn(),
+  getMission: vi.fn(),
+  missionActivity: vi.fn(),
+  executionReadiness: vi.fn(),
+  recordMissionResult: vi.fn(),
+  recordOawActivity: vi.fn(),
 }));
 vi.mock("../services/api/client", async (orig) => ({ ...(await orig<typeof import("../services/api/client")>()), api: apiMock }));
 
@@ -68,6 +76,9 @@ beforeEach(() => {
   Object.values(apiMock).forEach((m) => m.mockReset());
   apiMock.listAgents.mockResolvedValue([]);
   apiMock.listSources.mockResolvedValue([]);
+  apiMock.listActivity.mockResolvedValue([]);
+  apiMock.missionActivity.mockResolvedValue([]);
+  apiMock.executionReadiness.mockResolvedValue({ counts: { EXECUTABLE_NOW: 0, ADAPTER_REQUIRED: 0, DISCOVERY_ONLY: 0, UNAVAILABLE: 0 }, groups: { EXECUTABLE_NOW: [], ADAPTER_REQUIRED: [], DISCOVERY_ONLY: [], UNAVAILABLE: [] } });
 });
 
 describe("auth gate", () => {
@@ -138,6 +149,7 @@ describe("signed-in app", () => {
   it("opens the AgentPass modal, authorizes, and commits the sandbox amount", async () => {
     const user = userEvent.setup();
     renderAt("/mission");
+    await user.click(screen.getByRole("button", { name: "View demo mission (simulated)" }));
     await user.click(screen.getByRole("button", { name: "Review $487" }));
     const dialog = screen.getByRole("dialog");
     await user.click(within(dialog).getByRole("button", { name: "Authorize once" }));
@@ -148,6 +160,7 @@ describe("signed-in app", () => {
   it("closes the modal on Escape without deciding", async () => {
     const user = userEvent.setup();
     renderAt("/mission");
+    await user.click(screen.getByRole("button", { name: "View demo mission (simulated)" }));
     await user.click(screen.getByRole("button", { name: "Review $487" }));
     await user.keyboard("{Escape}");
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
@@ -430,18 +443,48 @@ describe("AgentMarket sources and registry badges", () => {
   it("an A2A agent from NANDA shows truthful protocol, registry, identity and execution status", async () => {
     apiMock.listAgents.mockResolvedValue([{
       ...communityAgentFixture(), id: "a2a-1", name: "Sunrise Tours Booking Agent", type: "a2a-agent", protocols: ["a2a", "nanda"], oaw: null,
-      execution: { supported: false, protocol: "a2a", adapter: null, reason: "LifeMission has no A2A execution adapter yet." },
+      capabilities: [{ id: "a2a.sunrisetours-com.agent", name: "Sunrise Tours Booking Agent", description: "", mode: "action", confidence: 1, evidence: [], requiresApproval: true, executable: false, readiness: "validated", accepted: true,
+        execution: { kind: "a2a-agent", network: "Sunrise Tours Booking Agent", where: "external-runtime", runtimeUrl: "https://api.sunrisetours.com/agent" } }],
+      execution: { supported: false, protocol: "a2a", adapter: null, reason: "Authentication required (Bearer)." },
+      executionState: { state: "ADAPTER_REQUIRED", protocol: "a2a", adapter: null, binding: null, version: null, endpoint: null, reasons: ["Authentication required (Bearer); LifeMission holds no credentials for this agent."] },
       externalCard: { protocol: "a2a", cardUrl: "https://x/card.json", endpoint: "https://api.sunrisetours.com/agent", name: "Sunrise Tours Booking Agent", description: "", version: "1.0", provider: null, skills: [], authentication: [], valid: true, errors: [], warnings: [], sha256: "s", fetchedAt: "" },
       registration: { nanda: { nandaIdentifier: "urn:air:sunrisetours.com:agent:booking", entryIdentifier: null, publisher: { identifier: "sunrisetours.com", displayName: "Sunrise Tours", identityType: "dns" }, domain: "sunrisetours.com", domainVerified: true, indexStatus: "active", catalogUrl: null, agentCardUrl: "https://x/card.json", mediaType: "application/a2a-agent-card+json" } },
     }]);
     renderAt("/market");
     const card = (await screen.findByRole("heading", { name: "Sunrise Tours Booking Agent" })).closest(".card") as HTMLElement;
-    for (const x of ["A2A", "NANDA", "Community", "Partially verified", "Available", "Registered in NANDA", "urn:air:sunrisetours.com:agent:booking", "Execution adapter not supported (A2A)"]) {
+    for (const x of ["A2A", "NANDA", "Community", "Partially verified", "Available", "Registered in NANDA", "urn:air:sunrisetours.com:agent:booking", "○ Adapter required · A2A"]) {
       expect(within(card).getByText(x)).toBeInTheDocument();
     }
     expect(within(card).getByText(/Sunrise Tours · dns · domain verified by NANDA/)).toBeInTheDocument();
     expect(within(card).queryByText("Open Agentic Web")).not.toBeInTheDocument();
+    expect(within(card).getByText(/LifeMission holds no credentials/)).toBeInTheDocument();
+    expect(within(card).queryByText(/✓ Executable/)).not.toBeInTheDocument(); // a valid card is not "executable"
     expect(within(card).queryByText(/Demo/)).not.toBeInTheDocument();
+  });
+
+  it("an EXECUTABLE_NOW A2A agent shows the live executable state", async () => {
+    apiMock.listAgents.mockResolvedValue([{
+      ...communityAgentFixture(), id: "a2a-2", name: "Bot Matchmaker", type: "a2a-agent", protocols: ["a2a", "nanda"], oaw: null,
+      execution: { supported: true, protocol: "a2a", adapter: "a2a-jsonrpc-1.0", reason: "" },
+      executionState: { state: "EXECUTABLE_NOW", protocol: "a2a", adapter: "a2a-jsonrpc", binding: "JSONRPC", version: "1.0", endpoint: "https://botmatchmaker.com/a2a", reasons: ["A2A 1.0 over JSONRPC"] },
+    }]);
+    renderAt("/market");
+    const card = (await screen.findByRole("heading", { name: "Bot Matchmaker" })).closest(".card") as HTMLElement;
+    expect(within(card).getByText("✓ Executable · A2A")).toBeInTheDocument();
+  });
+
+  it("Agent Activity shows backend execution records alongside the unchanged demo trace", async () => {
+    const ev = (actor: string, summary: string, i: number) => ({ id: `e${i}`, executionId: "x1", missionId: "test-1", actor, eventType: "agent.selected", summary, agentId: "a2a-2", agentName: "Bot Matchmaker", protocol: "a2a", capabilityId: "c", status: "ok", authorizationDecision: null, endpointDomain: "botmatchmaker.com", errorCategory: null, startedAt: "", completedAt: "", latencyMs: null, at: `2026-11-29T00:00:0${i}Z` });
+    apiMock.listActivity.mockResolvedValue([
+      ev("LifeMission", "Requested capability: Find bots for a job", 1),
+      ev("AgentMarket", "Selected Bot Matchmaker", 2),
+      ev("AgentPass", "A2A action authorized (approved by you)", 3),
+      ev("Bot Matchmaker", "Response received · 842 ms", 4),
+    ]);
+    renderAt("/activity");
+    expect(await screen.findByText("Selected Bot Matchmaker")).toBeInTheDocument();
+    for (const t of ["Requested capability: Find bots for a job", "A2A action authorized (approved by you)", "Response received · 842 ms"]) expect(screen.getByText(t)).toBeInTheDocument();
+    expect(screen.getByText("DEMO TRACE")).toBeInTheDocument();
   });
 
   it("lists sources with Sync now / View agents / Disable", async () => {
@@ -494,5 +537,104 @@ describe("AgentMarket + LifeMission read the registry", () => {
     expect(await screen.findByText("Skyhop Air Agent")).toBeInTheDocument();
     expect(screen.getByText("AgentPass: denied")).toBeInTheDocument();
     expect(screen.getByText(/not executable/)).toBeInTheDocument();
+  });
+});
+
+describe("LifeMission Planner (one mission entry point, API mocked)", () => {
+  beforeEach(() => {
+    fake.user = ADA;
+  });
+
+  const candidate = (over: Record<string, unknown> = {}) => ({
+    agentId: "a2a-1", agentName: "Bot Matchmaker", providerName: "Bot Matchmaker", protocol: "a2a", sources: ["a2a", "nanda"], verificationStatus: "PARTIALLY_VERIFIED",
+    executionState: "EXECUTABLE_NOW", capabilityId: "a2a.botmatchmaker-com.find-bots", capabilityName: "Find bots for a job", score: 0.93,
+    reason: "Its find_bots skill discovers and ranks AI agents for a job.", matchedSkills: ["Find bots for a job"],
+    agentPass: { decision: "approval_required", reasons: ["Sending a task to the third-party A2A agent at botmatchmaker.com requires the user's explicit approval."] },
+    pricing: "Pricing not published by provider", badges: ["a2a", "nanda", "partially-verified", "executable", "approval-required"], ...over,
+  });
+  const missionFixture = {
+    id: "m-1", originalRequest: "Find agents that can help me discover useful AI agents for researching the web.", goal: "Discover AI agents for web research", summary: "",
+    status: "AWAITING_APPROVAL", constraints: { location: null, deadline: null }, budget: null, error: null, executionStarted: false,
+    planner: { provider: "anthropic", model: "claude-opus-5-5", registryAgents: 68, executableAgents: 23 }, createdAt: "", updatedAt: "",
+    tasks: [{
+      id: "task_1", intent: "Discover AI agents", description: "Find agents that research the web.", searchTerms: ["discover"], effect: "read", requiredCapabilities: [], optionalCapabilities: [],
+      status: "approval_required", selected: candidate(), alternatives: [candidate({ agentId: "a2a-2", agentName: "Fodda Research Agent", score: 0.6, reason: "Researches companies." })],
+      discovery: { matched: 30, candidatePool: 10, excluded: [{ reason: "Requires credentials LifeMission cannot provide", count: 5 }] }, note: null,
+    }],
+    selectedAgents: [{ agentId: "a2a-1", agentName: "Bot Matchmaker", protocol: "a2a", badges: ["a2a", "nanda", "executable", "approval-required"], taskIds: ["task_1"] }],
+  };
+
+  it("plans a mission on the Mission page and shows the plan, team, alternatives and AgentPass status without executing", async () => {
+    apiMock.planMission.mockResolvedValue(missionFixture);
+    const user = userEvent.setup();
+    renderAt("/mission");
+    await user.type(screen.getByLabelText("Mission request"), "Find agents that can help me discover useful AI agents for researching the web.");
+    await user.click(screen.getByRole("button", { name: "Plan mission" }));
+    expect(apiMock.planMission).toHaveBeenCalledWith("Find agents that can help me discover useful AI agents for researching the web.", expect.any(Function));
+    const preview = await screen.findByLabelText("Mission plan preview");
+    expect(within(preview).getByText("Discover AI agents for web research")).toBeInTheDocument();
+    expect(within(preview).getByText(/No agent has been contacted/)).toBeInTheDocument();
+    const t1 = within(preview).getByLabelText("Task 1");
+    expect(within(t1).getAllByText("Bot Matchmaker").length).toBeGreaterThan(0);
+    expect(within(t1).getByText("Requires your approval")).toBeInTheDocument();
+    expect(within(t1).getByText(/Fodda Research Agent/)).toBeInTheDocument();
+    expect(within(t1).getByText(/5 requires credentials lifemission cannot provide/)).toBeInTheDocument();
+    expect(within(preview).getByRole("link", { name: "Inspect" })).toHaveAttribute("href", "/market?q=Bot%20Matchmaker");
+    expect(apiMock.executeAgent).not.toHaveBeenCalled();
+  });
+
+  it("Home 'Build my agent team' enters the same planning workflow", async () => {
+    apiMock.planMission.mockResolvedValue(missionFixture);
+    const user = userEvent.setup();
+    renderAt("/");
+    await user.clear(screen.getByLabelText("Describe your mission"));
+    await user.type(screen.getByLabelText("Describe your mission"), "Find research agents");
+    await user.click(screen.getByRole("button", { name: "Build my agent team →" }));
+    expect(await screen.findByLabelText("Mission plan preview")).toBeInTheDocument();
+    expect(apiMock.planMission).toHaveBeenCalledWith("Find research agents", expect.any(Function));
+    // The demo mission is not shown with the real mission (it stays behind an explicit toggle).
+    expect(screen.queryByRole("button", { name: "Review $487" })).toBeNull();
+    expect(screen.getByRole("button", { name: "View demo mission (simulated)" })).toBeInTheDocument();
+  });
+
+  it("A. Platform Home shows live AgentMarket metrics derived from the registry, not demo seed data", async () => {
+    apiMock.executionReadiness.mockResolvedValue({
+      counts: { EXECUTABLE_NOW: 3, ADAPTER_REQUIRED: 2, DISCOVERY_ONLY: 1, UNAVAILABLE: 1 },
+      groups: {
+        EXECUTABLE_NOW: [{ id: "1", name: "A", protocol: "a2a" }, { id: "2", name: "B", protocol: "open-agentic-web" }, { id: "3", name: "C", protocol: "open-agentic-web" }],
+        ADAPTER_REQUIRED: [{ id: "4", name: "D", protocol: "mcp" }, { id: "5", name: "E", protocol: "a2a" }],
+        DISCOVERY_ONLY: [{ id: "6", name: "F", protocol: null }],
+        UNAVAILABLE: [{ id: "7", name: "G", protocol: "a2a" }],
+      },
+    });
+    renderAt("/");
+    const metrics = await screen.findByLabelText("AgentMarket metrics");
+    await within(metrics).findByText("7");
+    expect(metrics).toHaveTextContent("7Agents discovered");
+    expect(metrics).toHaveTextContent("3Executable agents");
+    expect(metrics).toHaveTextContent("3Protocols represented (A2A, Open Agentic Web, MCP)");
+    expect(metrics).toHaveTextContent("2Executable Open Agentic Web networks");
+    expect(screen.queryByText(/demo registry|Passports verified/)).toBeNull();
+  });
+
+  it("B. 'Start a mission' (top bar) and Home use the same planner on the same LifeMission page", async () => {
+    apiMock.planMission.mockResolvedValue(missionFixture);
+    const user = userEvent.setup();
+    renderAt("/");
+    await user.click(screen.getByRole("button", { name: "Start a mission" }));
+    await user.type(await screen.findByLabelText("Mission request"), "Find research agents");
+    await user.click(screen.getByRole("button", { name: "Plan mission" }));
+    expect(await screen.findByLabelText("Mission plan preview")).toBeInTheDocument();
+    expect(apiMock.planMission).toHaveBeenCalledWith("Find research agents", expect.any(Function));
+    expect(apiMock.executeAgent).not.toHaveBeenCalled();
+  });
+
+  it("shows the planner error when no LLM is configured", async () => {
+    apiMock.planMission.mockRejectedValue(new ApiError(503, "PLANNER_NOT_CONFIGURED", "The mission planner has no LLM provider configured on the server (set ANTHROPIC_API_KEY or OPENAI_API_KEY)."));
+    const user = userEvent.setup();
+    renderAt("/mission");
+    await user.type(screen.getByLabelText("Mission request"), "Find research agents");
+    await user.click(screen.getByRole("button", { name: "Plan mission" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(/no LLM provider configured/);
   });
 });

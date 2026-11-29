@@ -10,6 +10,7 @@ import { PassPage } from "../features/agentpass/PassPage";
 import { AgentifyPage } from "../features/agentify/AgentifyPage";
 import { BusinessPage } from "../features/business/BusinessPage";
 import { ActivityPage } from "../features/activity/ActivityPage";
+import { OawLabPage } from "../features/oaw/OawLabPage";
 import { LoginPage } from "../features/auth/LoginPage";
 
 /** Router-agnostic app; wrap in BrowserRouter (main.tsx) or MemoryRouter (tests). */
@@ -34,6 +35,7 @@ export function App() {
           <Route path="pass" element={<PassPage />} />
           <Route path="agentify" element={<AgentifyPage />} />
           <Route path="business" element={<BusinessPage />} />
+          <Route path="oaw" element={<OawLabPage />} />
           <Route path="activity" element={<ActivityPage />} />
         </Route>
         <Route path="*" element={<Navigate to="/" replace />} />

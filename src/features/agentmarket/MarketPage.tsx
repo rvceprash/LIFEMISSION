@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState, type FormEvent } from "react";
+import { useSearchParams } from "react-router-dom";
 import { useDemo } from "../../app/providers/DemoProvider";
 import { AgentCard } from "../../components/agent/AgentCard";
 import { RegistryAgentCard } from "../../components/agent/RegistryAgentCard";
@@ -10,8 +11,11 @@ import type { Agent } from "../../types/agent";
 
 export function MarketPage() {
   const { agents: demoAgents, mission, openAuthorization, toast, logEvent } = useDemo();
-  const [query, setQuery] = useState("");
-  const [applied, setApplied] = useState("");
+  // ?q= lets other pages (e.g. a mission plan's "Inspect") open AgentMarket on one agent.
+  const [params] = useSearchParams();
+  const initialQ = (params.get("q") ?? "").slice(0, 200);
+  const [query, setQuery] = useState(initialQ);
+  const [applied, setApplied] = useState(initialQ);
   const [registry, setRegistry] = useState<MarketAgent[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
@@ -32,7 +36,8 @@ export function MarketPage() {
   }, []);
 
   useEffect(() => {
-    void load("");
+    void load(initialQ.trim());
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [load]);
 
   async function onSearch(e: FormEvent) {

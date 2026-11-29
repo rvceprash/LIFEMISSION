@@ -359,6 +359,20 @@ export interface NandaPathInfo {
 
 export type AgentProtocol = "open-agentic-web" | "a2a" | "mcp" | "nanda";
 
+/** Whether LifeMission can execute an agent right now. Registration, availability or a valid card alone are not enough. */
+export type ExecutionReadinessState = "EXECUTABLE_NOW" | "ADAPTER_REQUIRED" | "DISCOVERY_ONLY" | "UNAVAILABLE";
+
+export interface ExecutionReadinessInfo {
+  state: ExecutionReadinessState;
+  protocol: AgentProtocol | null;
+  adapter: string | null;
+  /** Selected binding/version/endpoint when executable (A2A). */
+  binding: string | null;
+  version: string | null;
+  endpoint: string | null;
+  reasons: string[];
+}
+
 /** A published A2A agent card or MCP server card, as fetched (metadata only; never invoked). */
 export interface ExternalCardRecord {
   protocol: "a2a" | "mcp";
@@ -371,6 +385,15 @@ export interface ExternalCardRecord {
   provider: { organization: string | null; url: string | null } | null;
   skills: { id: string; name: string; description: string }[];
   authentication: string[];
+  /** A2A: every advertised interface (binding + version), as published. */
+  interfaces?: { url: string; binding: string; version: string | null }[];
+  /** A2A: card-level protocolVersion, as published. */
+  protocolVersion?: string | null;
+  /** True when the card REQUIRES credentials (security / securityRequirements / non-"none" schemes). */
+  authRequired?: boolean;
+  inputModes?: string[];
+  /** Reachability of the declared endpoint (HTTP response of any status = reachable). Never invokes it. */
+  endpointCheck?: { reachable: boolean; httpStatus: number | null; checkedAt: string; error: string | null } | null;
   valid: boolean;
   errors: string[];
   warnings: string[];
@@ -598,4 +621,152 @@ export interface PeerResolution {
   resolvedAt: string;
   manifestSha256: string | null;
   definitionSha256: string | null;
+}
+
+// ---------------------------------------------------------------------------------------------
+// Execution (router → protocol adapters) and Agent Activity
+// ---------------------------------------------------------------------------------------------
+
+export type ExecutionErrorCategory =
+  | "not_executable"
+  | "agentpass_denied"
+  | "approval_required"
+  | "unsupported_version"
+  | "endpoint_unavailable"
+  | "authentication_required"
+  | "network_restriction"
+  | "malformed_card"
+  | "incompatible_request"
+  | "remote_error"
+  | "timeout"
+  | "protocol_error"
+  | "input_required"
+  | "other";
+
+/** Failure categories of the browser OAW runtime path (src/oaw/lifemissionOaw.ts). */
+export type OawErrorCategory =
+  | "agentpass_denied"
+  | "approval_required"
+  | "peer_not_allowed"
+  | "consent_declined"
+  | "network_unreachable"
+  | "validation_failed"
+  | "peer_runtime_error"
+  | "budget_skipped"
+  | "model_unavailable"
+  | "invalid_request";
+
+/** OAW browser-runtime activity event types (executionId "oaw-<id>"; written via POST /api/activity/oaw). */
+export const OAW_ACTIVITY_TYPES = [
+  "oaw.runtime.initialized",
+  "oaw.manifest.loaded",
+  "oaw.network.loaded",
+  "oaw.peer.requested",
+  "agentpass.decision",
+  "agentpass.approval.granted",
+  "oaw.consent.requested",
+  "oaw.consent.granted",
+  "oaw.consent.declined",
+  "oaw.peer.network.loaded",
+  "oaw.peer.network.failed",
+  "oaw.execution.started",
+  "oaw.peer.observed",
+  "oaw.peer.skipped",
+  "oaw.execution.completed",
+  "oaw.execution.failed",
+] as const;
+export type OawActivityType = (typeof OAW_ACTIVITY_TYPES)[number];
+
+export type ExecutionStatus = "succeeded" | "handoff_ready" | "pending" | "input_required" | "failed" | "denied" | "approval_required" | "not_executable";
+
+/** LifeMission's protocol-neutral result. `succeeded` only when the remote endpoint actually completed the task. */
+export interface NormalizedExecutionResult {
+  executionId: string;
+  status: ExecutionStatus;
+  protocol: AgentProtocol | null;
+  protocolVersion: string | null;
+  binding: string | null;
+  endpointDomain: string | null;
+  agentId: string;
+  agentName: string;
+  capabilityId: string;
+  agentPass: AgentPassEvaluation | null;
+  /** True when AgentPass required approval and the signed-in user explicitly approved this request. */
+  approvedByUser: boolean;
+  latencyMs: number | null;
+  httpStatus: number | null;
+  remoteState: string | null;
+  taskId: string | null;
+  contextId: string | null;
+  /** Text parts from the response (artifacts, then message), truncated. */
+  text: string | null;
+  /** Structured (data) parts, truncated. */
+  data: unknown[];
+  /** OAW handoff: the execution plan loaded from the original URL. */
+  plan?: OawExecutionPlan | null;
+  error: { category: ExecutionErrorCategory; message: string; code?: number | string } | null;
+}
+
+/** agentActivity/{id}. Never contains secrets, authorization headers or message/response payloads. */
+export interface AgentActivityEvent {
+  id: string;
+  executionId: string;
+  missionId: string;
+  actorUid: string;
+  /** Who the line is attributed to in the Activity UI: "LifeMission", "AgentMarket", "AgentPass" or the agent name. */
+  actor: string;
+  eventType:
+    | "capability.requested"
+    | "agent.selected"
+    | "agentpass.decision"
+    | "a2a.request.sent"
+    | "a2a.response.received"
+    | "a2a.request.failed"
+    | "oaw.network.loaded"
+    | "oaw.network.failed"
+    | "execution.blocked"
+    | "result.accepted"
+    | "result.rejected"
+    // Mission planning (LifeMission Planner v1); executionId = "plan-<missionId>".
+    | "mission.created"
+    | "mission.planning.started"
+    | "mission.planning.completed"
+    | "mission.planning.failed"
+    | "agentmarket.discovery.started"
+    | "agentmarket.discovery.completed"
+    | "agent.ranked"
+    | "agentpass.evaluated"
+    | "mission.plan.ready"
+    // Mission execution (executionId = "mission-<missionId>"): results reported by the browser OAW runtime.
+    | "mission.task.execution.requested"
+    | "mission.planning.warning"
+    | "mission.task.agent.changed"
+    | "a2a.execution.started"
+    | "mission.result.received"
+    | "mission.receipt.created"
+    // OAW browser runtime (executionId = "oaw-<id>"): the peer ran in the user's browser, not via Express.
+    | OawActivityType;
+  summary: string;
+  agentId: string;
+  agentName: string;
+  protocol: AgentProtocol | null;
+  capabilityId: string;
+  status: string;
+  authorizationDecision: AgentPassDecision | null;
+  endpointDomain: string | null;
+  errorCategory: ExecutionErrorCategory | OawErrorCategory | null;
+  startedAt: string;
+  completedAt: string | null;
+  /** Who the step was directed at (trace "actor → target"), when meaningful. */
+  target?: string | null;
+  /** Mission planning: task id, ranking score and registry source of the agent. */
+  taskId?: string;
+  score?: number;
+  source?: string;
+  /** "oaw-browser-runtime": executed by the official OAW runtime in the user's browser (never the Express adapter). */
+  via?: "oaw-browser-runtime" | "server-a2a-adapter";
+  /** OAW: the published network URL that was requested/loaded (no query string). */
+  networkUrl?: string | null;
+  latencyMs: number | null;
+  at: string;
 }
